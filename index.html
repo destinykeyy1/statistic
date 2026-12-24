@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Диалог · Статистика переписки</title>
+<style>
+html{color-scheme:dark}#open:hover{background:#cbbaff}code{color:var(--b)}
+*{box-sizing:border-box}body{margin:0;background:#10131c;color:#e9edf7;font:15px/1.5 system-ui,sans-serif;--a:#b39aff;--b:#53d9be}
+main{width:min(1110px,93%);margin:32px auto 80px}
+header,.row,nav,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.logo{font-weight:800;font-size:20px;letter-spacing:-.7px}.logo:before{content:'◒';background:var(--a);color:#141627;padding:3px 9px;border-radius:12px;margin-right:10px}
+button,select{font:inherit;color:inherit;background:#191f2d;border:1px solid #384257;border-radius:11px;padding:10px 15px;cursor:pointer}
+button:hover,select:hover{border-color:var(--a)}h1{font-size:clamp(30px,5vw,48px);letter-spacing:-.05em;margin:36px 0 0;line-height:1.2}
+p,small,footer{color:#aab6ce}p{margin:9px 0 20px}small{font-size:13px}
+article,#welcome{background:#191f2d;border:1px solid #2b3447;border-radius:20px;padding:23px;min-width:0}
+#welcome{margin-top:32px;padding:6%;background:linear-gradient(115deg,#191f2d,#26233e)}
+#welcome h1{margin-top:0}code{background:#191f2d;padding:3px 6px;border-radius:6px;overflow-wrap:anywhere}
+nav{position:sticky;top:0;background:#10131cf7;padding:15px 0;z-index:2}
+.legend{justify-content:start;font-weight:650;overflow-wrap:anywhere}.a{color:var(--a)}.b{color:var(--b)}
+.legend span:before{content:'●';margin-right:7px}
+.tabs{display:flex;overflow:auto;max-width:100%;gap:3px}.tabs button{background:transparent;white-space:nowrap;border:0;padding:9px 13px}.tabs [aria-selected=true],#open{background:#b39aff;color:#141627}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+h2,h3{margin:0;letter-spacing:-.03em}h2{font-size:24px;margin:22px 0 14px}h3{font-size:18px}
+.values{display:flex;justify-content:space-between;gap:8px;font-size:23px;font-weight:700;font-variant-numeric:tabular-nums;margin:15px 0 8px}
+.track{background:#343f56;height:11px;border-radius:6px;display:flex;overflow:hidden}i{display:block;background:var(--a)}i+i{background:var(--b)}
+.values+div{margin-bottom:10px}.rank{display:grid;grid-template-columns:minmax(90px,1fr) 65px 2fr 65px;align-items:center;gap:10px;padding:12px 0;border-top:1px solid #30384b;overflow-wrap:anywhere}
+.rank b{text-align:center}.hist{display:flex;align-items:end;gap:4px;padding-top:20px;overflow:auto}.bin{flex:1;min-width:28px;text-align:center;padding:0;border:0;border-radius:4px;font-size:12px;color:#bcc5da}
+.bin:hover,.bin:focus{background:#30384b}.bars{height:165px;display:flex;justify-content:center;align-items:end;gap:2px;margin-bottom:8px}.bars i{width:37%;max-width:32px;border-radius:4px 4px 0 0}
+output{display:block;margin-top:12px;text-align:center;font-weight:600}footer{margin-top:22px;font-size:13px}
+@media(max-width:740px){.grid{grid-template-columns:1fr}article{padding:16px}.rank{grid-template-columns:1fr 48px 1.2fr 48px;gap:4px;font-size:13px}.values{font-size:19px}nav{gap:8px}.tabs button{padding:8px}.legend{font-size:13px}}
+</style>
+<main><header><div class="logo">Диалог</div><button id="open">Открыть отчёт</button><input id="file" hidden type="file" accept=".json"></header>
+<div id="error" role="alert"></div>
+<section id="welcome"><h1>Как вы общаетесь?</h1><p>Сравните ритм переписки, привычки и любимые выражения.</p>
+<ol><li>Положите <code>index.html</code> и <code>sec.py</code> рядом с <code>output.jsonl</code>.</li>
+<li>Запустите <code>python sec.py</code> или <code>python sec.py result.json</code> для экспорта Telegram.</li>
+<li>Откройте созданный <code>report.html</code> двойным щелчком. Сервер не нужен.</li></ol>
+<small>Данные обрабатываются на вашем устройстве.</small></section>
+<div id="report" hidden><h1>Стиль общения</h1><p id="summary"></p>
+<nav><div class="legend"></div><div class="tabs"></div></nav><section id="view"></section>
+<footer>Длина цветных участков показывает соотношение двух значений. Проценты рассчитаны отдельно для каждого автора. Прочерк означает, что данных для расчёта нет.</footer></div></main>
+<script id="embedded" type="application/json">null</script>
+<script>
+const $=s=>document.querySelector(s),fmt=n=>n==null?'—':n.toLocaleString('ru-RU',{maximumFractionDigits:2}),
+esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+let data,tab=0
+const groups=[
+['Объём переписки',[
+['messages','Сообщения','Все сообщения, включая вложения'],
+['words','Слова','Без ссылок, чисел и упоминаний через @'],
+['days','Активные дни','Дни хотя бы с одним сообщением автора'],
+['daily','Сообщений в активный день','Среднее за дни участия'],
+['chars','Символы','Включая пробелы и пунктуацию'],
+['unique','Разные слова','Без учёта регистра, ё приравнена к е']]],
+['Как устроены сообщения',[
+['length','Слов в сообщении','Среднее для сообщений со словами'],
+['typical','Типичная длина','Медиана числа слов, исключая пустые тексты и реакции без слов'],
+['short','Одно слово','Среди сообщений со словами','%'],
+['long','Развёрнутые сообщения','От 20 слов среди сообщений со словами','%'],
+['letters','Длина слова','Среднее число букв'],
+['once','Редкие слова','Доля словарных форм, встретившихся один раз, среди разных слов','%']]],
+['Инициатива и ответы',[
+['starts','Начало разговора',()=> 'Первое сообщение в истории или после паузы от '+data.pause+' ч'],
+['runs','Серии сообщений','Сообщения подряд до смены автора или нового разговора'],
+['chain','Сообщений в серии','Средняя длина серии'],
+['multi','Длинные серии','Доля серий из трёх и более сообщений','%'],
+['speed','Типичное время ответа','Медиана при смене автора в одном разговоре','с'],
+['average','Среднее время ответа','От последнего сообщения собеседника до первого ответа','с'],
+['quick','Ответ за минуту','Среди ответов внутри разговора, до 60 секунд включительно','%'],
+['replies','Ответы внутри разговора','Число смен автора в пользу участника']]],
+['Привычки в переписке',[
+...Object.entries({question:'Со знаком вопроса',shout:'С восклицанием',emoji:'С эмодзи',laugh:'Смех · хаха, лол, 😂, 🤣',brackets:'Скобка в конце',dots:'С многоточием',caps:'Заглавными буквами · от 3 букв',reply:'С цитированием через «Ответить»',link:'С ссылкой или упоминанием',empty:'Без текста',night:'Ночью · 00–06'}).map(([k,t])=>[k,t,'Доля всех сообщений автора','%']),
+['icons','Эмодзи','Общее число распознанных эмодзи']]]]
+function bar(a,b){
+ const width=x=>100*x/(a+b||1)
+ return '<div class="track">'+(a==null||b==null?'': [a,b].map(x=>'<i style="width:'+width(x)+'%"></i>').join(''))+'</div>'
+}
+function value(n,u){
+ if(n==null)return '—'
+ if(u==='с'&&n>=60)return Math.floor(n/60)+' мин '+fmt(n%60)+' с'
+ return fmt(n)+(u?' '+u:'')
+}
+function card([k,title,hint,u]){
+ let [a,b]=data.people.map(p=>p[k])
+ return '<article><h3>'+title+'</h3><div class="values"><span class="a">'+value(a,u)+'</span><span class="b">'+value(b,u)+'</span></div>'+bar(a,b)+'<small>'+(typeof hint==='function'?hint():hint)+'</small></article>'
+}
+function histogram(key,title,labels){
+ const [a,b]=data.people.map(p=>p[key]), max=Math.max(1,...a,...b)
+ return '<h2>'+title+'</h2><article><small>Сообщения по времени экспорта. Выберите столбец для точного сравнения.</small><div class="hist">'+labels.map((l,i)=>'<button class="bin" data-key="'+key+'" data-i="'+i+'" aria-label="'+l+' · '+a[i]+' / '+b[i]+'"><div class="bars">'+[a[i],b[i]].map(x=>'<i style="height:'+100*x/max+'%"></i>').join('')+'</div>'+l+'</button>').join('')+'</div><output></output></article>'
+}
+function ranking(){
+ let sort=+$('#sort').value
+ $('#lists').innerHTML=Object.entries({top:'Слова',pairs:'Сочетания внутри сообщения',emojis:'Эмодзи'}).map(([k,t])=>{
+ const score=r=>sort?r[sort]:r[1]+r[2]
+ const rows=data.ranks[k].filter(score).sort((a,b)=>score(b)-score(a)).slice(0,20)
+ return '<h2>'+t+'</h2><article>'+ (rows.map(([w,a,b],i)=>'<div class="rank"><span><small>'+(i+1)+'</small>　'+esc(w)+'</span><b class="a">'+fmt(a)+'</b>'+bar(a,b)+'<b class="b">'+fmt(b)+'</b></div>').join('')||'Нет данных')+'</article>'
+ }).join('')
+}
+function show(i){
+ tab=i
+ $('.tabs').innerHTML=['Обзор','Ритм','Стиль','Словарь'].map((t,j)=>'<button aria-selected="'+(i===j)+'" onclick="show('+j+')">'+t+'</button>').join('')
+ $('#view').innerHTML=groups.slice(i===0?0:i+1,i===0?2:i+2).map(([t,list])=>'<h2>'+t+'</h2><div class="grid">'+list.map(card).join('')+'</div>').join('')
+ if(i===1){
+ $('#view').innerHTML+=histogram('hours','Часы суток',Array.from({length:24},(_,j)=>String(j).padStart(2,'0')))+histogram('week','Дни недели','Пн Вт Ср Чт Пт Сб Вс'.split(' '))
+ document.querySelectorAll('.bin').forEach(el=>{
+ el.onclick=el.onfocus=el.onmouseenter=()=>{
+ const {key,i}=el.dataset
+ el.closest('article').querySelector('output').innerHTML=el.textContent+(key==='hours'?':00':'')+'　'+data.people.map((p,j)=>'<span class="'+(j?'b':'a')+'">'+fmt(p[key][i])+'</span>').join('　/　')
+ }
+ if(!+el.dataset.i)el.onclick()
+ })
+ }
+ if(i===3){
+ $('#view').innerHTML='<div class="row"><h2>Топ-20</h2><select aria-label="Сортировка" id="sort"><option value="0">По общей частоте</option>'+data.names.map((n,j)=>'<option value="'+(j+1)+'">'+esc(n)+'</option>').join('')+'</select></div><p>Число употреблений. Предлоги и частые служебные слова исключены по списку. Формы слов считаются отдельно.</p><div id="lists"></div>'
+ $('#sort').onchange=ranking
+ ranking()
+ }
+}
+function render(d){
+ if(!d.people||d.people.length!==2||!d.ranks)throw Error()
+ data=d
+ $('#summary').textContent=d.dates.join(' — ')+'　·　Сообщений всего '+fmt(d.people[0].messages+d.people[1].messages)
+ $('.legend').innerHTML=d.names.map((n,i)=>'<span class="'+(i?'b':'a')+'">'+esc(n)+'</span>').join('')
+ show(0)
+ $('#welcome').hidden=true
+ $('#report').hidden=false
+ $('#error').textContent=''
+}
+$('#open').onclick=()=>$('#file').click()
+$('#file').onchange=async e=>{
+ try{render(JSON.parse(await e.target.files[0].text()))}catch{$('#error').textContent='Выберите analysis_output.json, созданный новой версией sec.py.'}
+ e.target.value=''
+}
+const embedded=JSON.parse($('#embedded').textContent)
+if(embedded)render(embedded)
+else if(location.protocol.startsWith('http'))fetch('analysis_output.json',{cache:'no-store'}).then(r=>r.json()).then(d=>{if(!data)render(d)}).catch(()=>{})
+</script></html>
